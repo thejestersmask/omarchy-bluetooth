@@ -1,0 +1,23 @@
+{
+  "settingsButton": "Bluetooth Settings…",
+  "settingsTooltip": "Open full Bluetooth window",
+  "windowTitle": "Bluetooth Settings",
+  "searchPlaceholder": "Filter devices by name or address…",
+  "clearSearch": "Clear filter",
+  "closeWindow": "Close",
+  "scanningStatus": "Scanning for devices…",
+  "noMatches": "No devices match \"%1\"",
+  "connectedCount": {
+    "one": "%1 connected",
+    "other": "%1 connected"
+  },
+  "pairedCount": {
+    "one": "%1 paired",
+    "other": "%1 paired"
+  },
+  "nearbyCount": {
+    "one": "%1 nearby",
+    "other": "%1 nearby"
+  },
+  "shortcutsHint": "/ filter · Esc close"
+}
