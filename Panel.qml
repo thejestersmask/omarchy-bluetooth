@@ -29,7 +29,15 @@ Panel {
   // Discovering property also reflects sessions other clients hold, which are
   // never this panel's to stop.
   property bool owesDiscoveryStop: false
+  property bool settingsWindowOpen: false
+  property bool settingsWindowLoaded: false
+  readonly property bool panelOrWindowOpen: root.opened || root.settingsWindowOpen
   readonly property var devices: Bluetooth.devices ? Bluetooth.devices.values : []
+
+  Commons.Translations {
+    id: pluginStrings
+    directory: Qt.resolvedUrl("i18n")
+  }
   readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
   property var pendingAudioOutputDevice: null
   property int pendingAudioOutputAttempts: 0
@@ -100,8 +108,10 @@ Panel {
 
   // "header" is a virtual section for the hero Bluetooth on/off toggle; it
   // sits above the device sections so the adapter can be toggled by keyboard
-  // even when it is off and no device rows exist.
+  // even when it is off and no device rows exist. "settings" is the footer
+  // button pinned to the bottom of the dropdown.
   readonly property bool headerHasCursor: cursorActive && focusSection === "header"
+  readonly property bool settingsHasCursor: cursorActive && focusSection === "settings"
   readonly property string toggleHint: root.adapter && root.adapter.enabled ? Commons.I18n.t("bluetooth.turnOff") : Commons.I18n.t("bluetooth.turnOn")
 
   readonly property color hoverFill: bar
@@ -341,7 +351,7 @@ Panel {
   function moveCursor(delta) {
     reselectFocusedDevice()
     cursorActive = true
-    var sections = ["header"].concat(visibleSections)
+    var sections = ["header"].concat(visibleSections).concat(["settings"])
     var sectionIndex = sections.indexOf(focusSection)
     var index = selectedIndex + delta
     if (index >= 0 && index < sectionCount(focusSection)) {
@@ -364,6 +374,61 @@ Panel {
   function setHeaderCursor() {
     cursorActive = true
     selectCursor("header", 0, false)
+  }
+
+  function setSettingsCursor(position) {
+    if (position && position.x === lastPointerPosition.x && position.y === lastPointerPosition.y) return
+    if (position) lastPointerPosition = position
+    cursorActive = true
+    selectCursor("settings", 0, false)
+  }
+
+  function openWindowSibling() {
+    if (!bar || typeof bar.moduleWidgets !== "function") return null
+    var items = bar.moduleWidgets(moduleName)
+    for (var i = 0; i < items.length; i++) {
+      if (items[i] && items[i] !== root && items[i].settingsWindowOpen === true) return items[i]
+    }
+    return null
+  }
+
+  function focusSettingsWindow() {
+    if (settingsWindowLoader.item && typeof settingsWindowLoader.item.present === "function")
+      settingsWindowLoader.item.present()
+  }
+
+  function openSettingsWindow() {
+    var existing = openWindowSibling()
+    if (existing) {
+      root.close()
+      existing.focusSettingsWindow()
+      return
+    }
+
+    // Arm the window before closing the dropdown so discovery continues
+    // uninterrupted across the handoff instead of triggering StopDiscovery.
+    if (adapter !== null && adapter.discovering) owesDiscoveryStop = true
+    settingsWindowLoaded = true
+    var alreadyOpen = settingsWindowOpen
+    settingsWindowOpen = true
+    root.close()
+    if (alreadyOpen) Qt.callLater(focusSettingsWindow)
+  }
+
+  function closeSettingsWindow() {
+    settingsWindowOpen = false
+    var existing = openWindowSibling()
+    if (existing) existing.settingsWindowOpen = false
+  }
+
+  function toggleSettingsWindow() {
+    var existing = openWindowSibling()
+    if (existing) {
+      existing.settingsWindowOpen = false
+      return
+    }
+    if (settingsWindowOpen) settingsWindowOpen = false
+    else openSettingsWindow()
   }
 
   // Geometry changes can deliver hover events with a stationary pointer.
@@ -389,6 +454,10 @@ Panel {
     if (!reselectFocusedDevice()) return
     if (focusSection === "header") {
       toggleBluetooth()
+      return
+    }
+    if (focusSection === "settings") {
+      openSettingsWindow()
       return
     }
     if (actionFocused) {
@@ -438,21 +507,26 @@ Panel {
     }
   }
 
-  // Another per-monitor instance of this widget whose panel is open, if any.
-  // All instances share the default adapter, and switching the popout to a
-  // different monitor closes one instance as it opens the next, so the
+  onSettingsWindowOpenChanged: {
+    if (settingsWindowOpen && adapter !== null && adapter.discovering)
+      owesDiscoveryStop = true
+  }
+
+  // Another per-monitor instance of this widget whose panel or window is open,
+  // if any. All instances share the default adapter, and switching the popout
+  // to a different monitor closes one instance as it opens the next, so the
   // closing side has to leave the scan alone for the side still on screen.
   function openSibling() {
     if (!bar || typeof bar.moduleWidgets !== "function") return null
     var items = bar.moduleWidgets(moduleName)
     for (var i = 0; i < items.length; i++) {
-      if (items[i] && items[i] !== root && items[i].opened === true) return items[i]
+      if (items[i] && items[i] !== root && items[i].panelOrWindowOpen === true) return items[i]
     }
     return null
   }
 
   function reselectFocusedDevice() {
-    if (focusSection === "header") return true
+    if (focusSection === "header" || focusSection === "settings") return true
     var sections = visibleSections
     for (var s = 0; s < sections.length; s++) {
       var section = sections[s]
@@ -496,7 +570,7 @@ Panel {
     interval: 1000
     repeat: true
     triggeredOnStart: true
-    running: root.opened && root.adapter !== null && root.adapter.enabled && !root.adapter.discovering
+    running: root.panelOrWindowOpen && root.adapter !== null && root.adapter.enabled && !root.adapter.discovering
     onTriggered: {
       root.owesDiscoveryStop = true
       root.adapter.discovering = true
@@ -522,7 +596,7 @@ Panel {
     interval: 1000
     repeat: true
     property int attempts: 0
-    running: !root.opened && root.owesDiscoveryStop && root.adapter !== null && root.adapter.discovering === true
+    running: !root.panelOrWindowOpen && root.owesDiscoveryStop && root.adapter !== null && root.adapter.discovering === true
     onRunningChanged: if (running) attempts = 0
     onTriggered: {
       // The scan now serves the open panel, so the debt moves with it — B may
@@ -634,6 +708,20 @@ Panel {
     function hide() { root.close() }
     function toggle() { root.toggle() }
     function toggleBluetooth() { root.toggleBluetooth() }
+    function openWindow() { root.openSettingsWindow() }
+    function closeWindow() { root.closeSettingsWindow() }
+    function toggleWindow() { root.toggleSettingsWindow() }
+  }
+
+  Loader {
+    id: settingsWindowLoader
+    active: root.settingsWindowLoaded
+    sourceComponent: BluetoothWindow {
+      panelRoot: root
+      strings: pluginStrings
+      shown: root.settingsWindowOpen
+      onCloseRequested: root.settingsWindowOpen = false
+    }
   }
 
   BarIconButton {
@@ -685,8 +773,19 @@ Panel {
         anchors.fill: parent
         spacing: Style.space(14)
 
+        readonly property real listOverheadHeight: heroItem.implicitHeight
+          + topSeparator.implicitHeight
+          + (connectedList.visible ? connectedList.implicitHeight + connectedSeparator.implicitHeight + column.spacing * 2 : 0)
+          + footerSeparator.implicitHeight
+          + settingsFooter.implicitHeight
+          + column.spacing * 4
+        readonly property real maxDeviceListHeight: panel.availableCardHeight > 0
+          ? Math.max(Style.space(120), Math.min(Style.space(400), panel.availableCardHeight - panel.verticalContentInset - listOverheadHeight))
+          : Style.space(400)
+
         // ---------- Hero: Bluetooth icon · status ----------
         Item {
+          id: heroItem
           width: parent.width
           implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, powerSwitch.implicitHeight)
 
@@ -761,6 +860,7 @@ Panel {
         // Scrollable device list — capped so a noisy neighborhood doesn't
         // grow the popup past the screen.
         PanelSeparator {
+          id: topSeparator
           foreground: root.bar.foreground
         }
 
@@ -792,6 +892,7 @@ Panel {
         }
 
         PanelSeparator {
+          id: connectedSeparator
           visible: root.connectedDevices.length > 0 && root.scrollRows.length > 0
           foreground: root.bar.foreground
         }
@@ -800,14 +901,20 @@ Panel {
         // delegates and scroll position.
         ListView {
           id: deviceListView
+          visible: root.scrollRows.length > 0
           width: parent.width
-          height: Math.min(contentHeight, Style.space(400))
+          height: visible ? Math.min(contentHeight, column.maxDeviceListHeight) : 0
           spacing: Style.space(4)
           clip: true
           boundsBehavior: Flickable.StopAtBounds
           interactive: contentHeight > height
 
           ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+          WheelScroll {
+            flickable: deviceListView
+            stepHeight: Style.space(42)
+          }
 
           model: ListModel { id: scrollModel }
           currentIndex: -1
@@ -889,6 +996,76 @@ Panel {
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.WordWrap
           width: parent.width
+        }
+
+        // ---------- Pinned macOS-style footer button ----------
+        PanelSeparator {
+          id: footerSeparator
+          foreground: root.bar.foreground
+        }
+
+        CursorSurface {
+          id: settingsFooter
+          width: parent.width
+          implicitHeight: footerContent.implicitHeight + Style.spacing.rowPaddingX
+          hasCursor: root.settingsHasCursor
+          foreground: root.bar.foreground
+          fill: root.hoverFill
+          currentFill: root.selectedFill
+
+          MouseArea {
+            id: footerMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onPositionChanged: function(mouse) {
+              root.setSettingsCursor(mapToGlobal(mouse.x, mouse.y))
+            }
+            onClicked: root.openSettingsWindow()
+          }
+
+          PanelToolTip {
+            visible: footerMouse.containsMouse
+            text: pluginStrings.t("settingsTooltip")
+            fontFamily: root.bar.fontFamily
+          }
+
+          Item {
+            id: footerContent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Style.space(10)
+            anchors.rightMargin: Style.space(10)
+            implicitHeight: Math.max(footerLabel.implicitHeight, footerIcon.implicitHeight)
+
+            Text {
+              id: footerLabel
+              textFormat: Text.PlainText
+              text: pluginStrings.t("settingsButton")
+              color: root.bar.foreground
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.body
+              elide: Text.ElideRight
+              anchors.left: parent.left
+              anchors.right: footerIcon.left
+              anchors.rightMargin: Style.space(8)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+              id: footerIcon
+              textFormat: Text.PlainText
+              text: "󰏌"
+              color: root.settingsHasCursor || footerMouse.containsMouse
+                ? root.bar.foreground
+                : Qt.darker(root.bar.foreground, 1.5)
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.body
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+            }
+          }
         }
       }
     }

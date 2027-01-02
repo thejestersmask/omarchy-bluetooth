@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "omarchy.bluetooth",
+  "id": "thejestersmask.bluetooth",
   "name": "Bluetooth",
   "version": "1.0.0",
-  "author": "Omarchy",
-  "description": "Bluetooth device list with connect/disconnect",
+  "author": "thejestersmask",
+  "license": "MIT",
+  "description": "Bluetooth device list with connect/disconnect and standalone Bluetooth Settings window",
   "kinds": [
     "bar-widget"
   ],
@@ -13,8 +14,11 @@
   },
   "barWidget": {
     "displayName": "Bluetooth",
-    "description": "Bluetooth device list with connect/disconnect",
+    "description": "Bluetooth device list with connect/disconnect and standalone Bluetooth Settings window",
     "category": "Network",
     "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.bluetooth"
   }
 }

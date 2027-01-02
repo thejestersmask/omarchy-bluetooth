@@ -198,6 +198,68 @@ function sectionDevices(lists, section) {
   return []
 }
 
+function deviceMatchesQuery(device, query) {
+  var q = String(query || "").trim().toLowerCase()
+  if (q === "") return true
+  if (!device) return false
+
+  var label = deviceLabel(device).toLowerCase()
+  if (label.indexOf(q) !== -1) return true
+
+  if (/^[0-9a-f:\-\s]+$/.test(q)) {
+    var address = String(device.address || "").toLowerCase()
+    if ((q.indexOf(":") !== -1 || q.indexOf("-") !== -1) && address.indexOf(q) !== -1) return true
+    var normQuery = normalizedAddress(q)
+    if (normQuery.length >= 2 && normalizedAddress(address).indexOf(normQuery) !== -1) return true
+  }
+
+  return false
+}
+
+function filterDevices(devices, query) {
+  var list = toArray(devices)
+  var q = String(query || "").trim()
+  if (q === "") return list
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    if (deviceMatchesQuery(list[i], q)) out.push(list[i])
+  }
+  return out
+}
+
+function windowRows(deviceGroups, discovering, expanded, selectedKey, query) {
+  var groups = deviceGroups || { connected: [], known: [], discovered: [] }
+  var q = String(query || "").trim()
+  var connected = filterDevices(groups.connected || [], q)
+  var known = filterDevices(groups.known || [], q)
+  var discovered = discovering ? filterDevices(groups.discovered || [], q) : []
+  var discoveredList = discoveryRows(discovered, expanded || ({}), selectedKey || "")
+
+  var rows = []
+  var seen = Object.create(null)
+
+  function pushRow(dev, section, indexInSection, sectionTotal) {
+    var key = rowKey(dev)
+    if (!key || seen[key]) return
+    seen[key] = true
+    rows.push({
+      dev: dev,
+      section: section,
+      indexInSection: indexInSection,
+      sectionTotal: sectionTotal
+    })
+  }
+
+  for (var c = 0; c < connected.length; c++)
+    pushRow(deviceRow(connected[c]), "connected", c, connected.length)
+  for (var k = 0; k < known.length; k++)
+    pushRow(deviceRow(known[k]), "known", k, known.length)
+  for (var d = 0; d < discoveredList.length; d++)
+    pushRow(discoveredList[d], "discovered", d, discovered.length)
+
+  return rows
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     deviceLabel: deviceLabel,
@@ -218,6 +280,9 @@ if (typeof module !== "undefined") {
     pendingAction: pendingAction,
     withPendingAction: withPendingAction,
     visibleSections: visibleSections,
-    sectionDevices: sectionDevices
+    sectionDevices: sectionDevices,
+    deviceMatchesQuery: deviceMatchesQuery,
+    filterDevices: filterDevices,
+    windowRows: windowRows
   }
 }
